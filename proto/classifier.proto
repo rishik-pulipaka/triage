@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package triage.classifier.v1;
+
+service Classifier {
+  rpc Classify(ClassifyRequest) returns (ClassifyResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+message ClassifyRequest {
+  string raw_text = 1;
+  string customer_name = 2;
+  string customer_segment = 3;
+  string source = 4;
+}
+
+message ClassifyResponse {
+  string theme = 1;
+  string sentiment = 2;
+  string feedback_type = 3;
+  string ai_summary = 4;
+  string ai_reasoning = 5;
+  string ai_confidence = 6;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+}

@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import {
-  CATEGORIZATION_SYSTEM_PROMPT,
-  buildUserPrompt,
-  type CategorizationResponse,
-} from "@/lib/anthropic";
+import { classifyViaGrpc } from "@/lib/classifier-client";
+import { categorizeDirect, validateCategorization } from "@/lib/categorize-direct";
 
-const REQUIRED_FIELDS: (keyof CategorizationResponse)[] = [
-  "theme",
-  "sentiment",
-  "feedback_type",
-  "ai_summary",
-  "ai_reasoning",
-  "ai_confidence",
-];
-
+// POST /api/categorize: re-categorize one feedback item with AI.
+// Routing: if CLASSIFIER_GRPC_ADDR is set, the Python classifier microservice
+// (gRPC/Protobuf) handles it; if that call fails we log and fall back to
+// calling Anthropic directly from this route. With no address configured,
+// behavior is exactly the original direct path.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -26,50 +18,19 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const input = { raw_text, customer_name, customer_segment, source };
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) {
-      console.error("[categorize] ANTHROPIC_API_KEY is not set");
-      return NextResponse.json(
-        { error: "AI service temporarily unavailable" },
-        { status: 500 }
-      );
-    }
-
-    const client = new Anthropic({ apiKey });
-
-    const message = await client.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 800,
-      system: CATEGORIZATION_SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: buildUserPrompt({ raw_text, customer_name, customer_segment, source }),
-        },
-      ],
-    });
-
-    const rawContent = message.content[0];
-    if (rawContent.type !== "text") {
-      throw new Error("Unexpected non-text response from AI");
-    }
-
-    // Strip accidental markdown fences
-    const cleaned = rawContent.text
-      .replace(/^```(?:json)?\n?/i, "")
-      .replace(/\n?```$/i, "")
-      .trim();
-
-    const parsed = JSON.parse(cleaned) as CategorizationResponse;
-
-    for (const field of REQUIRED_FIELDS) {
-      if (parsed[field] === undefined || parsed[field] === null) {
-        throw new Error(`AI response missing required field: ${field}`);
+    if (process.env.CLASSIFIER_GRPC_ADDR) {
+      try {
+        const result = await classifyViaGrpc(input);
+        return NextResponse.json(validateCategorization(result));
+      } catch (err) {
+        console.error("[categorize] gRPC classifier failed, falling back:", err);
       }
     }
 
-    return NextResponse.json(parsed);
+    const result = await categorizeDirect(input);
+    return NextResponse.json(result);
   } catch (err) {
     console.error("[categorize] Error:", err instanceof Error ? err.message : err);
     return NextResponse.json(
