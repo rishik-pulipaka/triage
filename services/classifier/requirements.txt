@@ -1,0 +1,2 @@
+grpcio>=1.86
+anthropic>=0.40

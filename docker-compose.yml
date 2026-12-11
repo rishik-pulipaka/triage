@@ -1,0 +1,27 @@
+# Local development stack: Elasticsearch + Python classifier service.
+# Usage: docker compose up -d   (then: npm run seed:es && npm run dev)
+# LOCAL DEV ONLY: Elasticsearch security is disabled below for zero-config
+# local use. Never run this configuration on a public network.
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false # local dev only, see note above
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+
+  classifier:
+    build: services/classifier
+    environment:
+      # Passed through from your shell / .env; never hardcode the key here.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - PORT=50051
+    ports:
+      - "50051:50051"
+
+volumes:
+  es-data:
